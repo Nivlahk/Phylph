@@ -28,6 +28,9 @@ Other v4 changes from v3:
     withdrawn ligatures ʨ ʥ ʦ ʣ ʧ ʤ and curl letters ʆ ʓ mapped to official
     IPA; ɫ -> lˠ; ring above maps to ring below
   - lateral row frozen; ɥ (0x2A) stays in the labiodental lateral cell
+  - reconciled with the Tessera renderer (Dec 2026): 0xF3 ↓ downstep (ꜜ accepted),
+    0x64 ᶑ retroflex implosive (the empty implosive cell of the retroflex column);
+    ᶣ -> ʷʲ, capital R (unspecified rhotic) -> r
 """
 from __future__ import annotations
 import unicodedata
@@ -60,7 +63,7 @@ _NEFS_TO_IPA: Dict[int, str] = {
     0x57:"\u0255", 0x5E:"\u0303", 0x5F:"\u02E5",
     # Retroflex 0x6_
     0x60:"\u0290", 0x61:"\u0282", 0x62:"\u0256", 0x63:"\u0288",
-    0x68:"\u0273", 0x69:"\u027B", 0x6A:"\u026D", 0x6C:"\u027D",
+    0x64:"\u1D91", 0x68:"\u0273", 0x69:"\u027B", 0x6A:"\u026D", 0x6C:"\u027D",
     0x6E:"\u02B2\u02B2", 0x6F:"\u02E6",
     # Palatal 0x7_
     0x70:"\u029D", 0x71:"\u00E7", 0x72:"\u025F", 0x73:"c",
@@ -100,7 +103,7 @@ _NEFS_TO_IPA: Dict[int, str] = {
     0xE9:"4", 0xEA:"C\u266F", 0xEB:"G", 0xEE:"\u02B0\u02B0",
     0xEF:"\u02E7\u02E6\u02E7",
     # Column 0xF_
-    0xF0:"\u2197", 0xF1:"\u2016", 0xF2:"|", 0xF4:"u",
+    0xF0:"\u2197", 0xF1:"\u2016", 0xF2:"|", 0xF3:"\u2193", 0xF4:"u",
     0xF5:"o", 0xF6:"\u0254", 0xF7:"\u0252", 0xF8:"\u0259",
     0xF9:"5", 0xFA:"D", 0xFB:"G\u266F", 0xFE:"\u033B",
     0xFF:"\u2198",
@@ -120,6 +123,9 @@ _CANONICAL: Dict[str, str] = {
     "\u0286": "\u0283\u02B2",   # ʆ -> ʃʲ  (withdrawn curl letter)
     "\u0293": "\u0292\u02B2",   # ʓ -> ʒʲ  (withdrawn curl letter)
     "\u026B": "l\u02E0",         # ɫ -> lˠ  velarised l
+    "\uA71C": "\u2193",         # ꜜ -> ↓  downstep (both spellings in use)
+    "\u1DA3": "\u02B7\u02B2",   # ᶣ -> ʷʲ labio-palatalised
+    "R": "r",                    # unspecified rhotic (PHOIBLE archiphoneme)
 }
 
 def canonicalize(ipa: str) -> str:
