@@ -61,7 +61,7 @@ except ImportError:
     _LIBROSA_AVAILABLE = False
     logger.warning("librosa not installed — pip install librosa")
 
-from nefs_converter import NEFSConverter
+from nefs_converter_v4 import NEFSConverter, classify_byte as _classify_byte, is_voiced as _is_voiced
 # G2P not needed for training — eSpeak called directly
 
 
@@ -155,44 +155,10 @@ def nefs_voicing_pattern(nefs_bytes: bytes) -> np.ndarray:
     Returns:
         (n_phonemes,) float32 array — 1.0 voiced, 0.0 unvoiced
     """
-    pattern = []
-    for b in nefs_bytes:
-        low  = b & 0x0F
-        high = b >> 4
-
-        # Skip non-phoneme bytes (spec §3.2 order)
-        if b == 0x0F:
-            continue
-        if low == 0x0F:          # tone row
-            continue
-        if low == 0x0E or high == 0x0:  # diacritic L
-            continue
-        if high >= 0xE and low <= 0x3:  # stress table
-            continue
-        if high >= 0xA and 0xC <= low <= 0xD:  # effects
-            continue
-
-        # Vowel: always voiced
-        if high >= 0xA and 0x4 <= low <= 0xB:
-            pattern.append(1.0)
-            continue
-
-        # Consonant: voicing by manner row
-        if low == 0x0:                   # voiced fricative
-            pattern.append(1.0)
-        elif low == 0x1:                 # voiceless fricative
-            pattern.append(0.0)
-        elif low in (0x2, 0x4, 0x6):    # voiced stops (plain/asp/NR)
-            pattern.append(1.0)
-        elif low in (0x3, 0x5, 0x7):    # voiceless stops
-            pattern.append(0.0)
-        elif low in (0x8, 0x9, 0xA, 0xC, 0xD):  # nasal/approx/lateral/implosive/trill
-            pattern.append(1.0)
-        elif low == 0xB:                 # clicks — treat as unvoiced
-            pattern.append(0.0)
-        else:
-            pattern.append(0.0)
-
+    # Spec v4.2: one entry per consonant or vowel byte (an affricate byte is
+    # one phoneme); voicing read through nefs_converter_v4 (exception tables).
+    pattern = [1.0 if _is_voiced(b) else 0.0
+               for b in nefs_bytes if _classify_byte(b) in ("consonant", "vowel")]
     return np.array(pattern, dtype=np.float32)
 
 
@@ -559,7 +525,7 @@ class LJSpeechProsodyDataset(Dataset):
         return item
 
     def _cache_path(self, wav_path: Path) -> Path:
-        return self.cache_dir / (wav_path.stem + ".pt")
+        return self.cache_dir / (wav_path.stem + ".v42.pt")   # spec v4.2 bytes; older caches are not reused
 
     def _load_cache(self, wav_path: Path) -> Optional[Dict[str, torch.Tensor]]:
         p = self._cache_path(wav_path)

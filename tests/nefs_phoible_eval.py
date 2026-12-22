@@ -64,7 +64,8 @@ def main():
             warnings.simplefilter("always")
             b = conv.ipa_to_nefs(p)
         unm = [str(x.message).split("'")[1] for x in w if "unmapped IPA" in str(x.message)]
-        res[p] = dict(hex=b.hex(), n=len(b), unmapped=unm, lossless=conv.is_lossless(p))
+        tie = sum("has no affricate byte" in str(x.message) for x in w)   # spec v4.2 §10.2: a lost tie is reported
+        res[p] = dict(hex=b.hex(), n=len(b), unmapped=unm, tie_lost=tie, lossless=conv.is_lossless(p))
 
     occ = collections.Counter(p for s in inv.values() for p in s)
     clean = coll = 0
@@ -89,6 +90,7 @@ def main():
         "inventories_with_same_byte_collision_pct": round(100 * coll / N, 1),
         "occurrences_single_byte_pct": round(100 * sum(c for p, c in occ.items() if res[p]["n"] == 1) / T, 1),
         "occurrences_fully_mapped_pct": round(100 * sum(c for p, c in occ.items() if not res[p]["unmapped"]) / T, 1),
+        "occurrences_tie_lost_pct": round(100 * sum(c for p, c in occ.items() if res[p]["tie_lost"]) / T, 1),
         "distinct_phonemes_lossless_pct": round(100 * sum(r["lossless"] for r in res.values()) / P, 1),
         "unmapped_symbols": {f"{c} U+{ord(c):04X} {unicodedata.name(c, '?')}": len(s)
                              for c, s in sorted(unm_inv.items(), key=lambda kv: -len(kv[1]))},
@@ -107,6 +109,7 @@ def main():
     print(f"  inventories with same-byte pairs  : {summary['inventories_with_same_byte_collision_pct']}%")
     print(f"  phoneme occurrences in one byte   : {summary['occurrences_single_byte_pct']}%")
     print(f"  phoneme occurrences fully mapped  : {summary['occurrences_fully_mapped_pct']}%")
+    print(f"  occurrences with a lost tie       : {summary['occurrences_tie_lost_pct']}%")
     print(f"  distinct phonemes lossless        : {summary['distinct_phonemes_lossless_pct']}%")
     print("  most common unmapped              :", ", ".join(f"{k.split()[0]} ({v})" for k, v in list(summary["unmapped_symbols"].items())[:8]))
     print(f"  results in {OUT}")

@@ -25,7 +25,7 @@ python3
 ```
 
 ```python
-from nefs_converter import NEFSConverter, place, manner, is_voiced, phoneme_class
+from nefs_converter_v4 import NEFSConverter, place, manner, is_voiced, phoneme_class, features
 
 c = NEFSConverter()
 
@@ -88,7 +88,7 @@ An earlier version of this document claimed that every phonological feature is e
 
 Place and manner do extract in one operation each (`b >> 4`, `b & 0x0F`), and voicing for stops is one mask. But the grid has grown unevenly, several regions are not yet bitfield-consistent, and table membership tests currently need more than two operations. A bitfield reorganization to close the gap is planned but not done.
 
-Until then, use `NEFSConverter` and the helper functions in `nefs_converter.py` rather than doing bitfield arithmetic against the raw bytes yourself. The helpers will keep working across the reorganization; hand-rolled masks will not.
+Until then, use `NEFSConverter` and the helper functions in `nefs_converter_v4.py` (above all `features()`, which applies the spec's exception tables) rather than doing bitfield arithmetic against the raw bytes yourself. The helpers will keep working across the reorganization; hand-rolled masks will not.
 
 ---
 
@@ -140,7 +140,7 @@ Cloud provider adapters need credentials. The base `_process_synthesis` is a stu
 ## Also in the repo
 
 - `nefs_converter.c` — C implementation of the encoding grid. Note that its header comment describes the nibble layout differently from the Python version; the Python module is authoritative until they're reconciled.
-- `NEFS_Specification_v3.docx` — the fullest written spec.
+- `NEFS_Specification_v4_2.md` (and `.pdf`) — the current spec; where it and any code disagree, the spec wins. `NEFS_Specification_v3.docx` is the superseded v3 spec.
 - `NAFS_Complete_Guide.md` — script guide.
 - `Syllabic bytes.png` — syllable-level byte layout.
 - `nefs_demo.html` — standalone encoding demo.
@@ -173,7 +173,7 @@ The project has accumulated several names and they are being consolidated. Curre
 | TTS provider adapters | Credentials required, base synthesis stubbed |
 | G2P pipeline | Experimental |
 | Neural synthesis | Research code, unstable |
-| Formal written spec | Only in `.docx`, needs a Markdown version |
+| Formal written spec | `NEFS_Specification_v4_2.md` |
 | Benchmarks | None yet |
 | Packaging and tests | None yet |
 
@@ -183,7 +183,7 @@ The project has accumulated several names and they are being consolidated. Curre
 
 Most useful right now:
 
-- **Filling the grid.** Missing phonemes should follow the existing place-column and manner-row logic rather than taking the next free byte. Read `NEFS_Specification_v3.docx` first.
+- **Filling the grid.** Missing phonemes should follow the existing place-column and manner-row logic rather than taking the next free byte. Read `NEFS_Specification_v4_2.md` first.
 - **Benchmarks.** The performance case for NEFS is currently theoretical. A comparison against a tuned IPA hash-table implementation would either support it or kill it, and both outcomes are useful.
 - **Conversion edge cases.** Round-trip failures and IPA sequences that don't map cleanly.
 - **Repo hygiene.** A `.gitignore`, a `requirements.txt`, a real test suite for the converter, and a proper Python package layout.

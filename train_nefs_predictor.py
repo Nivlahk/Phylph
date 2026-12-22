@@ -379,7 +379,7 @@ class StubNEFSDataset(torch.utils.data.Dataset):
     def __init__(self, n_samples: int = 1000, max_len: int = 40):
         self.n_samples = n_samples
         self.max_len   = max_len
-        from nefs_converter import _NEFS_TO_IPA, classify_byte
+        from nefs_converter_v4 import _NEFS_TO_IPA, classify_byte
         # Only sample phoneme bytes — consonants and vowels, not diacritics/tones
         self.assigned = [
             b for b, ipa in _NEFS_TO_IPA.items()

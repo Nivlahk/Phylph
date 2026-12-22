@@ -69,7 +69,7 @@ from typing import List, Optional, Tuple
 import numpy as np
 
 from nefs_synth_interface import PhonemeParams, SynthBackend, SynthParams
-from nefs_converter import classify_byte, is_voiced, phoneme_class, place, manner
+from nefs_converter_v4 import classify_byte, is_voiced, phoneme_class, place, manner, AFFRICATE_BYTES
 
 
 # ---------------------------------------------------------------------------
@@ -576,24 +576,30 @@ def phoneme_to_frames(
     hop_samp   = max(1, int(frame_hop_ms / 1000.0 * sample_rate))
     n_frames   = max(1, n_total // hop_samp)
 
-    # Determine phoneme class from NEFS byte — spec v3 §3.2 / §4
-    # high nibble = place (0x1_=bilabial ... 0xC_=glottal)
-    # low  nibble = manner (0x_0=vd fric, 0x_1=vl fric, 0x_2/4/6=vd stop,
-    #               0x_3/5/7=vl stop, 0x_8=nasal, 0x_9=approx,
-    #               0x_A=lateral, 0x_B=click, 0x_C=implosive, 0x_D=trill)
-    # Vowel: high >= 0xA AND 0x4 <= low <= 0xB
-
-    is_vowel      = (place >= 0xA) and (0x4 <= manner <= 0xB)
-    is_nasal      = (not is_vowel) and (manner == 0x8)
-    is_lateral    = (not is_vowel) and (manner == 0xA)
-    is_approx     = (not is_vowel) and (manner == 0x9)
-    is_trill      = (not is_vowel) and (manner == 0xD)
-    is_vd_fric    = (not is_vowel) and (manner == 0x0)
-    is_vl_fric    = (not is_vowel) and (manner == 0x1)
-    is_vd_stop    = (not is_vowel) and (manner in (0x2, 0x4, 0x6))
-    is_vl_stop    = (not is_vowel) and (manner in (0x3, 0x5, 0x7))
+    # Phoneme class from the NEFS byte — spec v4.2 §2-§5, read through
+    # nefs_converter_v4 so the spec's exception tables apply:
+    #   rows 0/1 and 6/7 fricatives (bit 0 = voiceless), 2/3 stops,
+    #   4 implosive (voiced), 5 click, 8 nasal, 9 approximant, A lateral,
+    #   B trill, C tap, D lateral flap; vowels are columns A-F, rows 4-8.
+    #   The six affricate bytes (0x22 0x23 0x32 0x33 0x52 0x53) are a closure
+    #   followed by the frication of their fricative component.
+    cls = phoneme_class(b)
+    is_vowel      = cls == "vowel"
+    is_affricate  = cls == "affricate"
+    fric_byte     = AFFRICATE_BYTES[b][1] if is_affricate else b
+    voiced_obstr  = is_voiced(b)
+    is_nasal      = cls == "nasal"
+    is_lateral    = cls in ("lateral", "lateral flap")
+    is_approx     = cls == "approximant"
+    is_trill      = cls in ("trill", "tap")
+    is_fric       = cls in ("fricative", "lateral fricative")
+    is_vd_fric    = is_fric and voiced_obstr
+    is_vl_fric    = is_fric and not voiced_obstr
+    is_stoplike   = cls in ("stop", "implosive", "click") or is_affricate
+    is_vd_stop    = is_stoplike and voiced_obstr
+    is_vl_stop    = is_stoplike and not voiced_obstr
     is_sonorant   = is_vowel or is_nasal or is_approx or is_lateral or is_trill
-    is_voiced_ph  = is_vowel or is_nasal or is_approx or is_lateral or is_trill                     or is_vd_fric or is_vd_stop
+    is_voiced_ph  = is_sonorant or is_vd_fric or is_vd_stop
 
     # F0 with preset scaling
     f0 = preset.f0_base_hz + phoneme.f0_hz * preset.f0_range_scale
@@ -630,7 +636,7 @@ def phoneme_to_frames(
     # Frication
     af_db = av_db - 10.0 if (is_vl_fric or is_vd_fric) else 0.0
 
-    # Fricative centre frequency by NEFS byte (spec v3 bytes)
+    # Fricative centre frequency by NEFS byte (an affricate uses its fricative's)
     # Voiced fricatives: row 0x_0   Voiceless: row 0x_1
     # Frequencies: approximate spectral noise centre (Hz)
     ff_hz = {
@@ -667,7 +673,17 @@ def phoneme_to_frames(
         # Glottal (col 0xC_)
         0xC0: 2000.0,   # ɦ  voiced glottal
         0xC1: 2000.0,   # h  voiceless glottal
-    }.get(b, 4000.0)
+        # Second fricative pair, rows 6-7 (spec v4)
+        0x17: 1000.0,   # ʍ  labial-velar
+        0x46: 4000.0,   # ɮ  lateral
+        0x47: 4000.0,   # ɬ  lateral
+        0x56: 3800.0,   # ʑ  alveolo-palatal
+        0x57: 4000.0,   # ɕ  alveolo-palatal
+        0x77: 2500.0,   # ɧ  palatal-velar
+        # Epiglottal
+        0xB0: 800.0,    # ʢ
+        0xB1: 800.0,    # ʜ
+    }.get(fric_byte, 4000.0)
 
     frames = []
     for fi in range(n_frames):
@@ -690,7 +706,7 @@ def phoneme_to_frames(
             b4_hz    = preset.b4_hz,
             b5_hz    = preset.b5_hz,
             ff_hz    = ff_hz,
-            bf_hz    = 1000.0 if b in (0x40, 0x41, 0x50, 0x51) else 1500.0,
+            bf_hz    = 1000.0 if fric_byte in (0x40, 0x41, 0x50, 0x51) else 1500.0,
             fn_hz    = preset.fn_hz,
             bn_hz    = preset.bn_hz,
             fnz_hz   = preset.fnz_hz,
@@ -702,7 +718,9 @@ def phoneme_to_frames(
         frames.append(frame)
 
     # Stop bursts: add a brief silent closure followed by burst
-    if is_vl_stop or is_vd_stop:
+    if is_affricate:
+        _apply_affricate_envelope(frames, is_voiced_ph, av_db - 10.0)
+    elif is_vl_stop or is_vd_stop:
         _apply_stop_envelope(frames, is_voiced_ph)
 
     return frames
@@ -730,6 +748,26 @@ def _apply_stop_envelope(frames: List[KlattFrame], voiced: bool):
             # Release burst: brief frication noise
             t = (i - closure_end) / max(1, n - closure_end)
             f.af_db = f.av_db * (1.0 - t)  # burst decays
+
+
+def _apply_affricate_envelope(frames: List[KlattFrame], voiced: bool, fric_db: float):
+    """
+    Affricate (spec v4.2 affricate bytes): a stop closure for the first ~45%
+    of the segment, then the frication of the fricative component, with no
+    separate burst, fading over the last frames. Voiced affricates keep a
+    voicing bar under the closure and voicing through the frication.
+    """
+    n = len(frames)
+    if n == 0:
+        return
+    closure_end = max(1, int(n * 0.45))
+    for i, f in enumerate(frames):
+        if i < closure_end:
+            f.av_db = 30.0 if voiced else 0.0
+            f.af_db = 0.0
+        else:
+            t = (i - closure_end) / max(1, n - closure_end)
+            f.af_db = fric_db * (1.0 if t < 0.7 else (1.0 - t) / 0.3)
 
 
 # ---------------------------------------------------------------------------
@@ -1035,7 +1073,7 @@ if __name__ == "__main__":
     backend = KlattBackend(sample_rate=sr)
 
     from nefs_synth_interface import PhonemeParams, SynthParams
-    from nefs_converter import NEFSConverter, IPA_TO_NEFS
+    from nefs_converter_v4 import NEFSConverter, IPA_TO_NEFS
     c = NEFSConverter()
 
     # "hello" — hɛloʊ — C1 A6 4A F5 E8

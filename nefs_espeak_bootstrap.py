@@ -158,9 +158,9 @@ MBROLA_EN1_TO_NEFS: Dict[str, int] = {
     "d":  0x42,   # d  (0x42)
     "g":  0x82,   # g  (0x82)
 
-    # Affricates — two-byte sequences (handled separately in encoder)
-    "tS": None,   # tʃ → [0x43, 0x51]
-    "dZ": None,   # dʒ → [0x42, 0x50]
+    # Affricates — one byte each since spec v4.2 (§8.2)
+    "tS": 0x53,   # t͡ʃ  (0x53)
+    "dZ": 0x52,   # d͡ʒ  (0x52)
 
     # Voiceless fricatives — row 0x_1
     "f":  0x21,   # f  labiodental  (0x21)
@@ -188,77 +188,13 @@ MBROLA_EN1_TO_NEFS: Dict[str, int] = {
     # Laterals — row 0x_A
     "l":  0x4A,   # l  alveolar     (0x4A)
     "5":  0x4A,   # ɫ  dark-l (MBROLA '5') → l (0x4A, closest)
-}{
-    # Vowels — monophthongs
-    "i:": 0x49,   # /iː/  FLEECE
-    "I":  0x89,   # /ɪ/   KIT
-    "e":  0x69,   # /ɛ/   DRESS  (MBROLA uses 'e' for /ɛ/)
-    "{":  0x8B,   # /æ/   TRAP   (MBROLA uses '{')
-    "@":  0x8E,   # /ə/   schwa
-    "V":  0x6D,   # /ʌ/   STRUT
-    "Q":  0x6E,   # /ɒ/→/ɔ/ LOT/CLOTH
-    "O:": 0x6E,   # /ɔː/  THOUGHT
-    "u:": 0x4E,   # /uː/  GOOSE
-    "U":  0x8D,   # /ʊ/   FOOT
-    "3:": 0x6B,   # /ɜː/  NURSE  (maps to ɜ)
-    "A:": 0x7D,   # /ɑː/  START
-
-    # Vowels — diphthongs (map to nucleus)
-    "eI": 0x59,   # /eɪ/  FACE   (nucleus = e)
-    "@U": 0x5E,   # /əʊ/  GOAT   (nucleus = o)
-    "aI": 0x79,   # /aɪ/  PRICE  (nucleus = a)
-    "aU": 0x79,   # /aʊ/  MOUTH  (nucleus = a)
-    "OI": 0x6E,   # /ɔɪ/  CHOICE (nucleus = ɔ)
-    "I@": 0x89,   # /ɪə/  NEAR   (nucleus = ɪ)
-    "e@": 0x69,   # /eə/  SQUARE (nucleus = ɛ)
-    "U@": 0x8D,   # /ʊə/  CURE   (nucleus = ʊ)
-
-    # Plosives — voiceless
-    "p":  0x40,
-    "t":  0x43,
-    "k":  0x47,
-
-    # Plosives — voiced
-    "b":  0x20,
-    "d":  0x23,
-    "g":  0x27,
-
-    # Affricates (two-byte sequences in NEFS)
-    "tS": None,   # tʃ → handled separately as [0x43, 0x34]
-    "dZ": None,   # dʒ → handled separately as [0x23, 0x14]
-
-    # Fricatives — voiceless
-    "f":  0x31,
-    "T":  0x32,   # θ
-    "s":  0x33,
-    "S":  0x34,   # ʃ
-    "h":  0x3B,
-
-    # Fricatives — voiced
-    "v":  0x11,
-    "D":  0x12,   # ð
-    "z":  0x13,
-    "Z":  0x14,   # ʒ
-
-    # Nasals
-    "m":  0x90,
-    "n":  0x93,
-    "N":  0x97,   # ŋ
-
-    # Approximants
-    "l":  0xB3,
-    "5":  0xB3,   # dark/syllabic l (MBROLA en1 symbol)
-    "r":  0xA3,   # ɹ
-    "w":  0xA0,
-    "j":  0xA6,
 }
 
-# Two-byte affricates
-MBROLA_AFFRICATES: Dict[str, List[int]] = {
-    "tS": [0x43, 0x34],
-    "dZ": [0x23, 0x14],
-}
-
+# Spec v4.2: tʃ and dʒ have bytes of their own, so an MBROLA affricate is one
+# NEFS byte that keeps its whole measured duration. (Before v4.2 it became two
+# bytes, t + ʃ, each given half the duration: an invented split that also put
+# fake training examples under t, d, ʃ and ʒ.)
+CACHE_VERSION = "v42"   # cached targets from before the change are not reused
 
 # ---------------------------------------------------------------------------
 # MBROLA output parser
@@ -375,8 +311,8 @@ def mbrola_to_targets(phonemes: List[MBROLAPhoneme]) -> Optional[BootstrapTarget
     """
     Convert a list of MBROLAPhoneme objects to BootstrapTargets.
 
-    Maps MBROLA symbols to NEFS bytes, expands affricates (one MBROLA
-    symbol → two NEFS bytes), and computes rate_factor relative to the
+    Maps MBROLA symbols to NEFS bytes (one symbol, one byte: affricates
+    included since spec v4.2) and computes rate_factor relative to the
     mean duration of each phoneme class.
     """
     nefs_bytes  = []
@@ -389,17 +325,6 @@ def mbrola_to_targets(phonemes: List[MBROLAPhoneme]) -> Optional[BootstrapTarget
             continue
 
         sym = ph.symbol
-
-        # Handle affricates — one MBROLA phoneme → two NEFS bytes
-        if sym in MBROLA_AFFRICATES:
-            seq = MBROLA_AFFRICATES[sym]
-            for b in seq:
-                nefs_bytes.append(b)
-                f0_values.append(ph.mean_f0)
-                # Split duration evenly across the two bytes
-                durations.append(ph.duration_ms / 2.0 / 1000.0)
-                voiced_mask.append(ph.is_voiced)
-            continue
 
         # Regular phoneme
         nefs_byte = MBROLA_EN1_TO_NEFS.get(sym)
@@ -525,7 +450,7 @@ class BootstrapDataset(Dataset):
 
     def __getitem__(self, idx: int) -> Optional[Dict[str, torch.Tensor]]:
         name, transcript = self.samples[idx]
-        cache_path = self.cache_dir / f"{name}.pt"
+        cache_path = self.cache_dir / f"{name}.{CACHE_VERSION}.pt"
 
         # Load from cache if available
         if cache_path.exists():
@@ -621,8 +546,8 @@ if __name__ == "__main__":
                     targets.duration_s, targets.f0_mask,
                     targets.rate_factor
                 )):
-                    from nefs_converter import NEFSConverter
-                    ipa = NEFSConverter().nafs_to_ipa(bytes([b]))
+                    from nefs_converter_v4 import NEFSConverter
+                    ipa = NEFSConverter().nefs_to_ipa(bytes([b]))
                     print(f"  [{i}] 0x{b:02X} /{ipa}/  "
                           f"f0={f0:.0f}Hz  dur={dur*1000:.0f}ms  "
                           f"voiced={v}  rate={rate:.2f}x")

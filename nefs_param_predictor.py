@@ -66,7 +66,7 @@ from nefs_synth_interface import (
     hz_to_espeak_pitch,
     rate_factor_to_espeak_wpm,
 )
-from nefs_converter import NEFSConverter
+from nefs_converter_v4 import NEFSConverter, features as _nefs_features, phoneme_class as _phoneme_class
 
 
 # ---------------------------------------------------------------------------
@@ -84,34 +84,38 @@ def extract_nefs_features(nefs_bytes: "torch.Tensor") -> "torch.Tensor":
         nefs_bytes: (batch, seq_len) int64 tensor of NEFS byte values.
 
     Returns:
-        (batch, seq_len, 7) float32 feature tensor:
+        (batch, seq_len, 7) float32 feature tensor (spec v4.2, exception
+        tables applied, so every channel means what it says):
           [0] place          = high nibble (0–15)
           [1] manner         = low nibble  (0–15)
-          [2] voicing        = bit 0       (0 or 1)
-          [3] aspiration     = bits 2–1    (0–3)
-          [4] is_vowel       = heuristic: place >= 4 and manner in 4..11
-          [5] is_nasal       = place == 9  (0x9_ row in NEFS grid)
-          [6] is_approximant = place in {0xA, 0xB}
+          [2] voiced         = 1 if the sound is voiced
+          [3] affricate      = 1 for the six affricate bytes (was a
+                               v3 "aspiration" channel; aspiration is now
+                               the modifier byte 0xDE)
+          [4] is_vowel       = vowel region (columns A–F, rows 4–8)
+          [5] is_nasal       = nasal row (row 8, consonant columns)
+          [6] is_approximant = approximant or lateral approximant row
+    Checkpoints trained on the old channels must be retrained.
     """
-    place      = ((nefs_bytes >> 4) & 0x0F).float()
-    manner     = (nefs_bytes & 0x0F).float()
-    voicing    = (nefs_bytes & 0x01).float()
-    aspiration = ((nefs_bytes >> 1) & 0x03).float()
+    lut = _feature_lut(nefs_bytes.device)
+    return lut[nefs_bytes.clamp(0, 255).long()]
 
-    # Vowel: rows 0x4_–0x8_ in the NEFS grid
-    # (place nibble 4..8 covers close through near-close vowels)
-    is_vowel = ((place >= 4) & (place <= 8) & (manner >= 4) & (manner <= 11)).float()
 
-    # Nasal: row 0x9_
-    is_nasal = (place == 9).float()
+_FEATURE_LUT = None
 
-    # Approximant: rows 0xA_ and 0xB_
-    is_approx = ((place == 10) | (place == 11)).float()
-
-    return torch.stack(
-        [place, manner, voicing, aspiration, is_vowel, is_nasal, is_approx],
-        dim=-1
-    )
+def _feature_lut(device):
+    """256 x 7 table of the channels above, built once from the converter."""
+    global _FEATURE_LUT
+    if _FEATURE_LUT is None:
+        rows = []
+        for b in range(256):
+            f = _nefs_features(b)
+            cls = f["class"]
+            rows.append([float(b >> 4), float(b & 0x0F), float(f["voiced"]),
+                         float(cls == "affricate"), float(cls == "vowel"),
+                         float(cls == "nasal"), float(cls in ("approximant", "lateral"))])
+        _FEATURE_LUT = torch.tensor(rows, dtype=torch.float32)
+    return _FEATURE_LUT.to(device)
 
 
 # ---------------------------------------------------------------------------
@@ -307,57 +311,21 @@ _RULE_DEFAULTS: Dict[str, Dict] = {
 
 def _classify_byte(b: int) -> str:
     """
-    Return a coarse phoneme class label for a NEFS byte.
-
-    Uses the spec v3 §3.2 classification algorithm:
-      byte = (high_nibble << 4) | low_nibble
-      high_nibble = place of articulation column
-      low_nibble  = manner of articulation row
-
-    Vowel region: high >= 0xA AND 0x4 <= low <= 0xB
-    Consonant rows:
-      0x_0 = voiced fricative     0x_1 = voiceless fricative
-      0x_2/4/6 = voiced stop      0x_3/5/7 = voiceless stop
-      0x_8 = nasal                0x_9 = approximant
-      0x_A = lateral              0x_B = click
-      0x_C = implosive            0x_D = trill/tap
+    Coarse class label for a NEFS byte, used to pick rule-based defaults.
+    Reads spec v4.2 classes through nefs_converter_v4.phoneme_class.
     """
-    if b == 0x0F:
-        return "silence"
-    low  = b & 0x0F
-    high = b >> 4
-
-    # Spec §3.2 — check in order
-    if low == 0x0F:
-        return "tone"
-    if low == 0x0E or high == 0x0:
-        return "diacritic"
-    if high >= 0xE and low <= 0x3:
-        return "stress"
-    if high >= 0xA and 0xC <= low <= 0xD:
-        return "effects"
-    if high >= 0xA and 0x4 <= low <= 0xB:
-        return "vowel"
-
-    # Consonant table — classify by manner (low nibble)
-    if low == 0x0:
-        return "fricative"       # voiced fricative
-    if low == 0x1:
-        return "fricative"       # voiceless fricative
-    if low in (0x2, 0x4, 0x6):
-        return "voiced_stop"
-    if low in (0x3, 0x5, 0x7):
-        return "vl_stop"
-    if low == 0x8:
+    cls = _phoneme_class(b)
+    if cls in ("silence", "tone", "diacritic", "stress", "effects", "pitch", "vowel"):
+        return cls
+    if cls in ("fricative", "lateral fricative"):
+        return "fricative"
+    if cls in ("stop", "implosive", "click", "affricate"):
+        return "voiced_stop" if _nefs_features(b)["voiced"] else "vl_stop"
+    if cls == "nasal":
         return "nasal"
-    if low == 0x9:
+    if cls in ("approximant", "lateral"):
         return "approximant"
-    if low == 0xA:
-        return "approximant"     # lateral — route same as approximant
-    if low in (0xB, 0xC, 0xD):
-        return "default"         # click, implosive, trill
-
-    return "default"
+    return "default"            # trill, tap, lateral flap
 
 
 def rule_based_params(nefs_byte: int, ipa: str) -> Dict:
