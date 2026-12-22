@@ -67,6 +67,10 @@ check("downstep is in the tone row", N.classify_byte(0xFF) == "tone")
 for ipa, want in [("ɚ", "f808"), ("ɝ", "c608"), ("ɫ", "4ad1"), ("ᶑ", "64"), ("kᶣ", "831e7e"), ("R", "4b"),
                   ("a  b", "a70f12"), (" a ", "a7")]:
     check(f"/{ipa}/ encodes as {want}", enc(ipa) == want, enc(ipa))
+check("ʔ is 0xC3", enc("ʔ") == "c3", enc("ʔ"))
+check("ʔ reads as a voiceless glottal stop from the bits alone",
+      N.features(0xC3)["class"] == "stop" and not N.features(0xC3)["voiced"] and N.features(0xC3)["place"] == "glottal")
+check("0xC2 is free", 0xC2 not in N._NEFS_TO_IPA)
 check("195 bytes are assigned", len(N._NEFS_TO_IPA) == 195, str(len(N._NEFS_TO_IPA)))
 
 # ---- synthesis stack reads affricates as one segment ---------------------------------

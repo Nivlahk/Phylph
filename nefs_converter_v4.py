@@ -42,6 +42,8 @@ Other v4 changes from v3:
       * ɚ -> ə˞, ɝ -> ɜ˞; whitespace -> 0x0F (decoded as a space)
       * unmapped symbols are reported with their position (spec §10.2)
       * features(b) applies the spec's exception tables (§4, §5)
+      * ʔ moves from 0xC2 to 0xC3, the voiceless stop cell of the glottal
+        column, so its voicing reads from the bits like every other stop
 """
 from __future__ import annotations
 import re
@@ -100,7 +102,7 @@ _NEFS_TO_IPA: Dict[int, str] = {
     0xB9:"1", 0xBA:"A\u266F", 0xBB:"E", 0xBD:"Au",
     0xBE:"\u02BC", 0xBF:"\u02E5\u02E9",
     # Glottal 0xC_
-    0xC0:"\u0266", 0xC1:"h", 0xC2:"\u0294", 0xC4:"\u0268",
+    0xC0:"\u0266", 0xC1:"h", 0xC3:"\u0294", 0xC4:"\u0268",
     0xC5:"\u0258", 0xC6:"\u025C", 0xC7:"\u00E4", 0xC8:"\u00E6",
     0xC9:"2", 0xCA:"B", 0xCB:"F", 0xCD:"Vc",
     0xCE:"\u02C0", 0xCF:"\u02E6\u02E5",
@@ -207,7 +209,6 @@ def is_voiced(b: int) -> bool:
     region = classify_byte(b)
     if region == "vowel": return True
     if region != "consonant": return False
-    if b == 0xC2: return False          # ʔ
     low = b & 0x0F
     if low <= 0x7: return low % 2 == 0  # obstruent rows: bit 0 is voicing (implosives voiced, clicks voiceless)
     return True                         # sonorant rows 0x8-0xD

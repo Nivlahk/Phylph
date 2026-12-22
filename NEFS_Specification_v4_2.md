@@ -6,7 +6,7 @@ Dec 21, 2026 · Niv
 
 NEFS v4 is a phoneme data type: every base sound is one byte whose bits carry its features, and sounds combine into segments, syllables and utterances by rules defined here rather than by each application. v4 replaces Specification v3. Where this document and any code disagree, this document wins.
 
-v4.2 revises v4.1. It changes no byte that existing data uses except one: global fall moves from 0xFF to 0xF3, and 0xFF becomes downstep (§6, §12).
+v4.2 revises v4.1. It changes two bytes that existing data may use: global fall moves from 0xFF to 0xF3 (0xFF becomes downstep), and ʔ moves from 0xC2 to 0xC3 (§6, §12).
 
 NEFS has two layers:
 
@@ -92,8 +92,8 @@ The 86 consonants sit at column (place) × row (manner). Six of them are affrica
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 0 fricative, voiced | β | v | ð | z | ʒ | ʐ | ʝ | ɣ | ʁ | ʕ | ʢ | ɦ |
 | 1 fricative, voiceless | ɸ | f | θ | s | ʃ | ʂ | ç | x | χ | ħ | ʜ | h |
-| 2 stop, voiced | b | b͡v | d̪͡ð | d | d͡ʒ | ɖ | ɟ | ɡ | ɢ | | | ʔ |
-| 3 stop, voiceless | p | p͡f | t̪͡θ | t | t͡ʃ | ʈ | c | k | q | | ʡ | |
+| 2 stop, voiced | b | b͡v | d̪͡ð | d | d͡ʒ | ɖ | ɟ | ɡ | ɢ | | | |
+| 3 stop, voiceless | p | p͡f | t̪͡θ | t | t͡ʃ | ʈ | c | k | q | | ʡ | ʔ |
 | 4 implosive | ɓ | | | ɗ | | ᶑ | ʄ | ɠ | ʛ | | | |
 | 5 click | ʘ | | ǀ | ǁ | ǃ | | ǂ | | | | | |
 | 6 2nd fricative, voiced | | | | ɮ | ʑ | | | | | | | |
@@ -114,7 +114,6 @@ Rows 6–7 hold a second fricative pair where a column needs one. Their extra fe
 | `0x22` `0x23` | b͡v p͡f | labiodental stop | labiodental affricate |
 | `0x32` `0x33` | d̪͡ð t̪͡θ | dental stop | dental affricate |
 | `0x52` `0x53` | d͡ʒ t͡ʃ | postalveolar stop | postalveolar affricate |
-| `0xC2` | ʔ | voiced (row 2) | voiceless |
 | `0x17` | ʍ | bilabial | labial-velar |
 | `0x77` | ɧ | palatal | palatal-velar |
 | `0x56` `0x57` | ʑ ɕ | postalveolar | alveolo-palatal |
@@ -371,12 +370,13 @@ When stress is unknown, a flap is excused only before ə, ɚ, ɪ, i or o.
 | `0xF3` | free | ↘ global fall (moved from `0xFF`) |
 | `0xFF` | ↘ read as downstep | ꜜ downstep, so row F holds every tone mark |
 | `0x64` | free | ᶑ retroflex implosive (the empty implosive cell of the retroflex column) |
+| ʔ | `0xC2`, the voiced stop row, so it needed an exception | `0xC3`, the voiceless stop row: voicing now reads from the bits |
 | Input aliases | | ɚ ɝ, ᶣ → ʷʲ, R → r, ↓ → ꜜ, t̠ʃ d̠ʒ → t͡ʃ d͡ʒ (§10.1) |
 | Reporting | required | implemented: `encode_report()`, positions in every warning |
 | English profile | no affricate pairs | tied t͡s d͡z are one segment (§11.1) |
 | Free bytes | 63 | 61 |
 
-Data stored under v4.1 that uses `0xFF` (↘) must be rewritten to `0xF3`. Nothing in the repositories stored it.
+Data stored under v4.1 must be rewritten: `0xFF` (↘) to `0xF3`, and `0xC2` (ʔ) to `0xC3`. Nothing in the repositories stored either; PhonoTally and the synthesis stack read the new bytes.
 
 ### 12.2 v3 → v4
 
@@ -409,7 +409,7 @@ These need Niv's call before v4 is frozen as 1.0. Where the spec already states 
 3. **Two syllable boundaries.** `0x1F` (no IPA spelling) and `0x2F` (.) both start a syllable. Keep both, or make `0x1F` the only boundary and `.` its spelling?
 4. **Odd entries.** `0x8E` holds "ɣˤ", a base letter inside the modifier row. `0x6E` ʲʲ, `0x9E` ˤˤ and `0xEE` ʰʰ are doubled modifiers: confirm they are wanted.
 5. **Effects semantics.** Mk, Au, Vc and Ef are named but their behaviour is not defined.
-6. **Feature exceptions.** §4 and §5 list 20 bytes whose nibbles give the wrong feature. Accept the tables, or move bytes so the bits are always right?
+6. **Feature exceptions.** §4 and §5 list 19 bytes whose nibbles give the wrong feature. Accept the tables, or move bytes so the bits are always right?
 7. **Tone placement.** IPA tone letters follow the syllable; v3 used tone bytes as syllable openers. v4 follows IPA (§8.4). Confirm.
 8. **Upstep.** ꜛ has no byte: row F is full. It is rare (it occurs in a few West African and Bantu tone systems). If it is needed, `0xE3`, a free cell of the stress table, is the nearest home, at the cost of a tone mark outside row F.
 9. **Validator.** The E_ codes of §9.3 are specified but no reference validator exists yet.
@@ -422,8 +422,8 @@ Columns are the high nibble, rows the low nibble: the byte for a cell is column 
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 0 | ˈ | β | v | ð | z | ʒ | ʐ | ʝ | ɣ | ʁ | ʕ | ʢ | ɦ | ʱ | ◌̩ | ↗ |
 | 1 | ◌̘ | ɸ | f | θ | s | ʃ | ʂ | ç | x | χ | ħ | ʜ | h | ˠ | ◌̯ | ‖ |
-| 2 | ˌ | b | b͡v | d̪͡ð | d | d͡ʒ | ɖ | ɟ | ɡ | ɢ |  |  | ʔ | ◌͈ | ˑ | \| |
-| 3 | ◌̙ | p | p͡f | t̪͡θ | t | t͡ʃ | ʈ | c | k | q |  | ʡ |  | ◌͉ |  | ↘ |
+| 2 | ˌ | b | b͡v | d̪͡ð | d | d͡ʒ | ɖ | ɟ | ɡ | ɢ |  |  |  | ◌͈ | ˑ | \| |
+| 3 | ◌̙ | p | p͡f | t̪͡θ | t | t͡ʃ | ʈ | c | k | q |  | ʡ | ʔ | ◌͉ |  | ↘ |
 | 4 | ◌̝ | ɓ |  |  | ɗ |  | ᶑ | ʄ | ɠ | ʛ | i | y | ɨ | ʉ | ɯ | u |
 | 5 | ◌̞ | ʘ |  | ǀ | ǁ | ǃ |  | ǂ |  |  | e | ø | ɘ | ɵ | ɤ | o |
 | 6 | ◌̟ |  |  |  | ɮ | ʑ |  |  |  |  | ɛ | œ | ɜ | ɞ | ʌ | ɔ |
