@@ -140,7 +140,7 @@ Cloud provider adapters need credentials. The base `_process_synthesis` is a stu
 ## Also in the repo
 
 - `nefs_converter.c` — C implementation of the encoding grid. Note that its header comment describes the nibble layout differently from the Python version; the Python module is authoritative until they're reconciled.
-- `NEFS_Specification_v4_2.md` (and `.pdf`) — the current spec; where it and any code disagree, the spec wins. `NEFS_Specification_v3.docx` is the superseded v3 spec.
+- `NEFS_Specification_1_0.md` (and `.pdf`) — the current spec, NEFS 1.0, with the byte table frozen; where it and any code disagree, the spec wins. `NEFS_Specification_v3.docx` is the superseded v3 spec.
 - `NAFS_Complete_Guide.md` — script guide.
 - `Syllabic bytes.png` — syllable-level byte layout.
 - `nefs_demo.html` — standalone encoding demo.
@@ -173,7 +173,7 @@ The project has accumulated several names and they are being consolidated. Curre
 | TTS provider adapters | Credentials required, base synthesis stubbed |
 | G2P pipeline | Experimental |
 | Neural synthesis | Research code, unstable |
-| Formal written spec | `NEFS_Specification_v4_2.md` |
+| Formal written spec | `NEFS_Specification_1_0.md` |
 | Benchmarks | None yet |
 | Packaging and tests | None yet |
 
@@ -183,7 +183,7 @@ The project has accumulated several names and they are being consolidated. Curre
 
 Most useful right now:
 
-- **Filling the grid.** Missing phonemes should follow the existing place-column and manner-row logic rather than taking the next free byte. Read `NEFS_Specification_v4_2.md` first.
+- **Filling the grid.** Missing phonemes should follow the existing place-column and manner-row logic rather than taking the next free byte. Read `NEFS_Specification_1_0.md` first.
 - **Benchmarks.** The performance case for NEFS is currently theoretical. A comparison against a tuned IPA hash-table implementation would either support it or kill it, and both outcomes are useful.
 - **Conversion edge cases.** Round-trip failures and IPA sequences that don't map cleanly.
 - **Repo hygiene.** A `.gitignore`, a `requirements.txt`, a real test suite for the converter, and a proper Python package layout.

@@ -65,7 +65,8 @@ def main():
             b = conv.ipa_to_nefs(p)
         unm = [str(x.message).split("'")[1] for x in w if "unmapped IPA" in str(x.message)]
         tie = sum("has no affricate byte" in str(x.message) for x in w)   # spec v4.2 §10.2: a lost tie is reported
-        res[p] = dict(hex=b.hex(), n=len(b), unmapped=unm, tie_lost=tie, lossless=conv.is_lossless(p))
+        bad = sorted({str(x.message).split(": ")[1].split(" ")[0] for x in w if ": E_" in str(x.message)})   # §9.3 codes
+        res[p] = dict(hex=b.hex(), n=len(b), unmapped=unm, tie_lost=tie, invalid=" ".join(bad), lossless=conv.is_lossless(p))
 
     occ = collections.Counter(p for s in inv.values() for p in s)
     clean = coll = 0
@@ -91,14 +92,16 @@ def main():
         "occurrences_single_byte_pct": round(100 * sum(c for p, c in occ.items() if res[p]["n"] == 1) / T, 1),
         "occurrences_fully_mapped_pct": round(100 * sum(c for p, c in occ.items() if not res[p]["unmapped"]) / T, 1),
         "occurrences_tie_lost_pct": round(100 * sum(c for p, c in occ.items() if res[p]["tie_lost"]) / T, 1),
+        "occurrences_invalid_alone_pct": round(100 * sum(c for p, c in occ.items() if res[p]["invalid"]) / T, 1),
+        "invalid_alone_by_code": dict(collections.Counter(code for p in res for code in res[p]["invalid"].split()).most_common()),
         "distinct_phonemes_lossless_pct": round(100 * sum(r["lossless"] for r in res.values()) / P, 1),
         "unmapped_symbols": {f"{c} U+{ord(c):04X} {unicodedata.name(c, '?')}": len(s)
                              for c, s in sorted(unm_inv.items(), key=lambda kv: -len(kv[1]))},
     }
     with open(OUT / "nefs_phoible_phonemes.csv", "w", newline="", encoding="utf8") as f:
-        wr = csv.writer(f); wr.writerow(["phoneme", "nefs_hex", "nbytes", "unmapped", "lossless", "inventories"])
+        wr = csv.writer(f); wr.writerow(["phoneme", "nefs_hex", "nbytes", "unmapped", "invalid", "lossless", "inventories"])
         for p in phonemes:
-            r = res[p]; wr.writerow([p, r["hex"], r["n"], " ".join(r["unmapped"]), r["lossless"], occ[p]])
+            r = res[p]; wr.writerow([p, r["hex"], r["n"], " ".join(r["unmapped"]), r["invalid"], r["lossless"], occ[p]])
     with open(OUT / "nefs_phoible_collisions.csv", "w", newline="", encoding="utf8") as f:
         wr = csv.writer(f); wr.writerow(["same_bytes", "inventories"])
         for k, c in groups.most_common(): wr.writerow([k, c])
@@ -110,6 +113,8 @@ def main():
     print(f"  phoneme occurrences in one byte   : {summary['occurrences_single_byte_pct']}%")
     print(f"  phoneme occurrences fully mapped  : {summary['occurrences_fully_mapped_pct']}%")
     print(f"  occurrences with a lost tie       : {summary['occurrences_tie_lost_pct']}%")
+    print(f"  occurrences invalid on their own  : {summary['occurrences_invalid_alone_pct']}%  "
+          + ", ".join(f"{k} {v}" for k, v in summary["invalid_alone_by_code"].items()))
     print(f"  distinct phonemes lossless        : {summary['distinct_phonemes_lossless_pct']}%")
     print("  most common unmapped              :", ", ".join(f"{k.split()[0]} ({v})" for k, v in list(summary["unmapped_symbols"].items())[:8]))
     print(f"  results in {OUT}")

@@ -1,12 +1,12 @@
-# NEFS Specification v4.2
+# NEFS 1.0 Specification
 
 Dec 21, 2026 · Niv
 
 ## 1 Overview
 
-NEFS v4 is a phoneme data type: every base sound is one byte whose bits carry its features, and sounds combine into segments, syllables and utterances by rules defined here rather than by each application. v4 replaces Specification v3. Where this document and any code disagree, this document wins.
+NEFS is a phoneme data type: every base sound is one byte whose bits carry its features, and sounds combine into segments, syllables and utterances by rules defined here rather than by each application. This document is NEFS 1.0: the v4 design, with its byte table frozen. Later versions may give free bytes a meaning but never move or redefine an assigned byte. Where this document and any code disagree, this document wins.
 
-v4.2 revises v4.1. It changes two bytes that existing data may use: global fall moves from 0xFF to 0xF3 (0xFF becomes downstep), and ʔ moves from 0xC2 to 0xC3 (§6, §12).
+Everything about a syllable comes before it: its stress, its tone and the separator that opens it. A tone byte is a separator that carries a tone, so Mandarin *hànguó* is, in byte order, ˥˩ h a n ˧˥ ɡ u o (§8.4). IPA writes tone letters after the syllable; encoders and decoders move them (§10.2).
 
 NEFS has two layers:
 
@@ -18,6 +18,7 @@ Language-specific rules, such as which English pronunciations count as the same 
 **Design goals**
 
 - **One base sound, one byte.** Base phonemes are single bytes; modifiers are separate bytes that follow them.
+- **Syllable information first.** What belongs to a syllable is written before it, so a reader knows a syllable's stress and tone before its sounds.
 - **Features in the bits.** The high nibble is place (for vowels, backness and rounding); the low nibble is manner (for vowels, height).
 - **Defined structure.** Segment and syllable boundaries are fixed by the encoding, so every implementation groups the same bytes the same way.
 - **Lossless IPA interchange.** IPA in, NEFS bytes, IPA out gives back the same canonical IPA. IPA stays the human-facing notation; NEFS is the machine-facing one.
@@ -38,19 +39,19 @@ Bit meanings in the consonant block (rows 0–D, columns 1–C):
 
 **Regions.** The 256 values tile into the regions below. §3 gives the exact test.
 
-| Region | Columns (high) | Rows (low) | Assigned in v4.2 |
+| Region | Columns (high) | Rows (low) | Assigned in 1.0 |
 |---|---|---|---|
 | Consonants | 1–C | 0–D | 86 |
 | Vowels | A–F | 4–8 | 30 |
 | Pitch | A–F | 9–B | 18 |
 | Effects | A–F | C–D | 4 |
-| Stress table | E–F | 0–3 | 7 |
-| Modifiers II | D | 0–3 | 4 |
+| Stress table | E–F | 0–3 | 8 |
+| Modifiers II | D | 0–3 | 3 |
 | Diacritics (L-shape) | 0, plus row E | any / E | 30 |
-| Tones and boundaries | any | F | 15 |
+| Tones and boundaries | any | F | 14 |
 | Silence | 0 | F | 1 (`0x0F`) |
 
-195 of 256 bytes are assigned; 61 are free (Appendix A). Encoders must not emit a free byte.
+194 of 256 bytes are assigned; 62 are free (Appendix A). Encoders must not emit a free byte.
 
 ## 3 Byte classification
 
@@ -70,17 +71,18 @@ Any byte's class is decided by its two nibbles alone, with no context. Apply the
 
 v4 changes two tests from v3: vowels stop at row 8 (rows 9–B are pitch, tested before vowels), and column D rows 0–3 are a second diacritic block.
 
-**Structural role.** The structure layer (§8) uses each class's role, not just its name. In v4.2 each class holds one kind of thing: column F rows 0–3 hold the phrase marks, and row F holds every tone mark.
+**Structural role.** The structure layer (§8) uses each class's role, not just its name. Everything that belongs to a syllable is a prefix and stands before it.
 
-| Role | Classes and bytes | Attaches to |
+| Role | Bytes | Attaches to |
 |---|---|---|
 | Base | consonant, vowel | starts a segment |
 | Postfix modifier | diacritic (except `0x00`, `0x02`), modifiers II, `0xE0`–`0xE2`, `0x3F` ̆, `0x4F` ː | the segment before it |
-| Prefix mark | `0x00` ˈ, `0x02` ˌ | the syllable after it |
-| Boundary | `0x0F` silence, `0x1F`, `0x2F` ., `0xF1` ‖, `0xF2` \| | sits between units |
-| Tone letter | `0x5F`–`0xEF` | the syllable before it |
-| Downstep | `0xFF` ꜜ | the syllable after it |
+| Separator | `0x1F` . | opens the syllable after it |
+| Tone | `0x5F`–`0xEF` | opens the syllable after it, with that tone |
+| Stress | `0x00` ˈ, `0x02` ˌ | the syllable after it (and opens it) |
+| Step | `0xE3` ꜛ upstep, `0xFF` ꜜ downstep | the syllable after it (and opens it) |
 | Intonation | `0xF0` ↗ global rise, `0xF3` ↘ global fall | from the syllable after it to the end of its group |
+| Word and group end | `0x0F` silence, `0xF1` ‖, `0xF2` \| | sits between words or groups |
 | Pitch | rows 9–B, columns A–F | pairs (§7) |
 | Effects | `0xAD` `0xBD` `0xCD` `0xDD` | the pitch pair before it |
 
@@ -151,28 +153,32 @@ All vowels are voiced. R-colouring is the modifier `0x08` ˞ (ɚ = `0xF8 0x08`, 
 
 ## 6 Modifiers, tones and marks
 
-Modifiers are the bytes that never stand alone: they change the sound before them (postfix) or the syllable after them (prefix). Their exact attachment rules are in §8.
+Modifiers are the bytes that never stand alone: postfix modifiers change the sound before them; prefixes belong to the syllable after them. Their exact attachment rules are in §8.
 
-**Postfix modifiers (37 bytes)**
+**Postfix modifiers (36 bytes)**
 
 | Group | Bytes |
 |---|---|
 | Tongue root and position | `0x01` ̘ · `0x03` ̙ · `0x04` ̝ · `0x05` ̞ · `0x06` ̟ · `0x07` ̠ |
 | Phonation | `0x0A` ̤ · `0x0B` ̰ · `0x0C` ̬ · `0x0D` ̥ · `0xD0` ʱ · `0xD2` ͈ · `0xD3` ͉ |
-| Release and airflow | `0x0E` ̚ · `0xDE` ʰ · `0xEE` ʰʰ · `0xBE` ʼ |
-| Secondary articulation | `0x1E` ʷ · `0x7E` ʲ · `0x6E` ʲʲ · `0xD1` ˠ · `0xAE` ˤ · `0x9E` ˤˤ · `0xCE` ˀ · `0x8E` (see §13) |
-| Place detail | `0x2E` ̼ · `0x3E` ̪ · `0x4E` ̺ · `0xFE` ̻ · `0x09` ̈ |
+| Release and airflow | `0x0E` ̚ · `0xDE` ʰ · `0xBE` ʼ |
+| Secondary articulation | `0x1E` ʷ · `0x7E` ʲ · `0x8E` ˠ · `0xAE` ˤ · `0xCE` ˀ |
+| Rounding and centralisation | `0x6E` ̹ more rounded · `0x9E` ̜ less rounded · `0xEE` ̽ mid-centralised · `0x09` ̈ centralised |
+| Place detail | `0x2E` ̼ · `0x3E` ̪ · `0x4E` ̺ · `0xFE` ̻ |
 | Nasality and colour | `0x5E` ̃ · `0x08` ˞ |
 | Syllabicity | `0xE0` ̩ syllabic · `0xE1` ̯ non-syllabic |
 | Length | `0x4F` ː long · `0xE2` ˑ half-long · `0x3F` ̆ extra-short |
 
-**Prefix marks.** `0x00` ˈ primary stress and `0x02` ˌ secondary stress come before the syllable they mark, as in IPA. They are the only bytes in the diacritic column that attach forward.
+In the modifier row (row E), a secondary articulation sits in the column of its place: ʷ bilabial, ʲ palatal, ˠ velar, ˤ pharyngeal, ˀ glottal.
 
-**Tones (row F).** `0x5F` ˥ · `0x6F` ˦ · `0x7F` ˧ · `0x8F` ˨ · `0x9F` ˩ are level tones; `0xAF` ˩˥ · `0xBF` ˥˩ · `0xCF` ˦˥ · `0xDF` ˩˨ · `0xEF` ˧˦˧ are contours. A tone letter follows its syllable, as IPA tone letters do. `0xFF` ꜜ downstep comes before the syllable it lowers, as in IPA: a high tone after it is realised lower than the high tone before it. Upstep ꜛ has no byte (§13).
+**Prefixes: everything about a syllable comes first.** A syllable can be preceded by, in this order: an intonation mark, a stress mark, a step, and either the separator or a tone.
 
-**Phrase marks (column F, rows 0–3).** `0xF0` ↗ global rise and `0xF3` ↘ global fall are IPA's intonation marks: the pitch of the stretch from the next syllable to the end of its group rises or falls overall, as in a yes/no question or the end of a statement. `0xF2` | ends a minor group and `0xF1` ‖ a major group.
+- **Stress.** `0x00` ˈ primary and `0x02` ˌ secondary, as in IPA.
+- **Steps.** `0xFF` ꜜ downstep lowers the syllable after it: a high tone after it is realised lower than the high tone before it. `0xE3` ꜛ upstep raises it. (Upstep sits in the stress table because row F is full.)
+- **Separator and tones (row F).** `0x1F`, spelled "." in IPA, opens a syllable with no tone. A tone byte opens a syllable with its tone: `0x5F` ˥ · `0x6F` ˦ · `0x7F` ˧ · `0x8F` ˨ · `0x9F` ˩ are levels; `0xAF` ˩˥ · `0xBF` ˥˩ · `0xCF` ˦˥ · `0xDF` ˩˨ · `0xEF` ˧˦˧ are contours. A contour with no byte of its own is its tone bytes in a row (˨˦ = `0x8F 0x6F`).
+- **Intonation (column F, rows 0–3).** `0xF0` ↗ global rise and `0xF3` ↘ global fall: the pitch from the next syllable to the end of its group rises or falls overall, as in a yes/no question or the end of a statement.
 
-**Boundaries.** `0x0F` silence (pause or word space), `0x1F` syllable boundary with no IPA spelling, `0x2F` . explicit syllable break, `0xF2` | minor group, `0xF1` ‖ major group.
+**Word and group ends.** `0x0F` silence (pause or word space), `0xF2` | minor group, `0xF1` ‖ major group.
 
 ## 7 Pitch and effects
 
@@ -188,7 +194,7 @@ Pitch is a two-byte pair (P₀, P₁). P₀ is always a register digit; P₁ dec
 - **Sung pitch:** P₀ is a digit (octave 0–5), P₁ a note. 72 pitches in 12-tone equal temperament; the reference tuning is the application's choice.
 - A pitch pair may stand before a syllable (whole-syllable pitch) or after a segment and its modifiers (that segment's pitch). It must never split a segment from its modifiers.
 
-**Effects** follow a pitch pair and modify how it is realised: `0xAD` Mk (mark), `0xBD` Au (auto), `0xCD` Vc (voice), `0xDD` Ef (effect). Eight effect bytes are free: `0xAC` `0xBC` `0xCC` `0xDC` `0xEC` `0xFC` `0xED` `0xFD`. What each assigned effect does is not yet specified (§13).
+**Effects** follow a pitch pair and modify how it is realised: `0xAD` Mk (mark), `0xBD` Au (auto), `0xCD` Vc (voice), `0xDD` Ef (effect). Eight effect bytes are free: `0xAC` `0xBC` `0xCC` `0xDC` `0xEC` `0xFC` `0xED` `0xFD`. The four assigned effects are reserved in 1.0: decoders must accept them after a pitch pair and may ignore them, and a later 1.x version may define what they do.
 
 ## 8 Structure layer
 
@@ -226,18 +232,19 @@ NEFS has no tie byte. An affricate is encoded in one of two ways.
 
 A syllable has one nucleus, an optional onset before it and an optional coda after it.
 
-1. **Nucleus.** Every vowel segment is a nucleus, unless it is an offglide. A vowel is an offglide if it carries `0xE1` (non-syllabic), or if the active language profile lists it with the vowel before it as a diphthong. A consonant carrying `0xE0` (syllabic) is also a nucleus.
-2. **Explicit boundaries win.** `0x1F`, `0x2F` and a stress mark (`0x00`, `0x02`) each start a new syllable at that point.
+1. **Nucleus.** A vowel segment, or a run of vowel segments with nothing between them, is one nucleus. A consonant carrying `0xE0` (syllabic) is also a nucleus. A language profile can split a vowel run (*lion*, *piano* in English) or list which runs are diphthongs; without one, write a separator between vowels in hiatus (pi.ano).
+2. **Explicit boundaries win.** A separator, a tone, a stress mark or a step each opens a syllable at that point.
 3. **Inferred boundaries.** Between two nuclei with no explicit boundary, the consonants split by maximal onset: the next syllable takes the longest run that the language profile allows as an onset, and the rest is coda. With no profile, the next syllable takes exactly one consonant.
-4. **Edges.** Consonants before the first nucleus are its onset; consonants after the last are its coda.
+4. **Edges.** Consonants before the first nucleus are its onset; consonants after the last are its coda. The start of a word opens its first syllable, so a separator there is never needed.
 
 ### 8.4 Stress, tone and intonation
 
-- A stress mark sets the stress of the syllable it starts: `0x00` primary, `0x02` secondary.
-- If any syllable in a word is marked, every unmarked syllable in that word is unstressed. If none is marked, stress is unknown, except that a one-syllable word is primary.
-- A tone letter gives its tone to the syllable before it. Downstep (`0xFF`) applies to the syllable after it.
-- An intonation mark (`0xF0` ↗, `0xF3` ↘) applies from the syllable after it to the end of its group (the next `0xF1`, `0xF2` or the end of the utterance), or until the next intonation mark.
-- Stress belongs to the syllable, never to a segment. v3 placed stress after a boundary byte; v4 follows IPA order, mark first.
+- Everything about a syllable comes before it, in the order intonation, stress, step, separator or tone. Mandarin *hànguó* is ˥˩ h a n ˧˥ ɡ u o; *ˈmā* is ˈ ˥ m a.
+- A tone gives its tone to the syllable it opens. It also marks the syllable boundary, so a separator next to it is redundant.
+- A stress mark sets the stress of the syllable it opens: `0x00` primary, `0x02` secondary. If any syllable in a word is marked, every unmarked syllable in that word is unstressed. If none is marked, stress is unknown, except that a one-syllable word is primary.
+- A step applies to the syllable after it.
+- An intonation mark applies from the syllable after it to the end of its group (the next `0xF1`, `0xF2` or the end of the utterance), or until the next intonation mark.
+- Stress and tone belong to the syllable, never to a segment.
 
 ### 8.5 Words, groups and utterances
 
@@ -251,12 +258,14 @@ Two NEFS sequences mean the same thing exactly when their canonical forms are by
 
 ### 9.1 Canonical form
 
-1. Inside each segment, postfix modifiers are sorted by ascending byte value, except that length marks (`0x3F`, `0xE2`, `0x4F`) come last.
-2. A modifier appears at most once per segment. Doubled articulations use their own bytes (`0x6E` ʲʲ, `0x9E` ˤˤ, `0xEE` ʰʰ), never a repeat.
-3. At most one stress mark starts a syllable, and it comes before any pitch pair for that syllable.
-4. No redundant boundaries: no `0x2F` next to another boundary, no `0x0F` at the start or end of an utterance, no two `0x0F` in a row.
-5. An affricate with its own byte is always that byte, never its stop and fricative bytes in a row.
+1. Inside each segment, postfix modifiers are sorted by ascending byte value, except that length marks (`0x3F`, `0xE2`, `0x4F`) come last. A modifier appears at most once per segment.
+2. The prefixes before a syllable come in the order intonation, stress, step, then separator or tone. A separator next to a tone or a stress mark is dropped, because those already open the syllable; the bytes of a multi-byte contour keep their order.
+3. A stress mark comes before any pitch pair given to the same syllable.
+4. No redundant boundaries: no `0x0F` at the start or end of an utterance, no two `0x0F` in a row, no separator at the start or end of a word.
+5. t + ʃ and d + ʒ are never two bytes in a row: they are `0x53` and `0x52` (a cluster has a separator between them, as in *nut.shell*). The other four affricate bytes have no such rule, because untied p f, b v, t̪ θ and d̪ ð are clusters (*cupful*, *eighth*).
 6. Encoders must emit canonical form. Decoders must accept any valid order and may canonicalise it.
+
+The reference converter implements this as `canonical_bytes()`; its encoder always returns canonical bytes.
 
 Example: a long nasal [ãː] written as `0xA7 0x4F 0x5E` canonicalises to `0xA7 0x5E 0x4F`, so both spellings compare equal.
 
@@ -275,13 +284,15 @@ A conforming decoder must report each of these and must not guess a repair:
 | E_FREE | a byte with no assignment (Appendix A) |
 | E_ORPHAN | a postfix modifier with no base before it in the same word |
 | E_DUP | the same modifier twice in one segment |
-| E_SPLIT | a pitch pair, tone, effect or boundary between a base and its modifiers |
+| E_SPLIT | a prefix, pitch pair, effect or boundary between a base and its modifiers |
 | E_PITCH | a register digit not followed by a digit or note, or a note with no digit before it |
 | E_EFFECT | an effects byte not directly after a pitch pair or another effect |
-| E_STRESS | a stress mark with no nucleus after it in the same word, or two marks on one syllable |
-| E_TONE | a tone letter with no syllable before it in the same word, or a downstep or intonation mark with no syllable after it in its group |
+| E_STRESS | a stress mark with no syllable after it in the same word, or two marks on one syllable |
+| E_TONE | a tone or step with no syllable after it in the same word, or an intonation mark with no syllable after it in its group |
 
 A word with no nucleus at all (an interjection such as [ʃː]) is valid. It has segments but no syllables.
+
+The reference converter implements this as `validate()`, which returns each invalid spot as byte index, code and explanation. Its decoder (`decode_report()`, and `nefs_to_ipa()` as warnings) and its encoder both report what it finds.
 
 ## 10 IPA input and output
 
@@ -294,14 +305,15 @@ Applied before any lookup, in this order:
 1. Unicode NFD, so a base and its diacritics are separate code points.
 2. Tie bars (U+0361, U+035C) are kept as tie marks for §8.2; U+035C becomes U+0361. Withdrawn ligatures become tied pairs: ʦ ʣ ʧ ʤ ʨ ʥ → t͡s d͡z t͡ʃ d͡ʒ t͡ɕ d͡ʑ.
 3. Non-IPA letters become official IPA: ȶ → c̟, ȡ → ɟ̟, ȵ → ɲ̟, ȴ → ʎ̟, ʆ → ʃʲ, ʓ → ʒʲ, ɫ → lˠ, ɚ → ə˞, ɝ → ɜ˞, ᶣ → ʷʲ, and capital R (PHOIBLE's unspecified rhotic) → r.
-4. Variant forms: ring above (U+030A) → ring below (U+0325); ASCII g → ɡ; ↓ → ꜜ (downstep).
+4. Variant forms: ring above (U+030A) → ring below (U+0325); syllabic mark above (U+030D) → below (U+0329); ASCII g → ɡ; ↓ → ꜜ (downstep); ↑ → ꜛ (upstep).
 5. tʃ and dʒ get their tie: untied tʃ dʒ, and t̠ʃ d̠ʒ, become t͡ʃ d͡ʒ.
-6. `.` and whitespace become boundary bytes (`0x2F`, `0x0F`); they are never dropped. A run of whitespace is one `0x0F`, and none is kept at either end.
+6. `.` becomes the separator `0x1F` and whitespace becomes `0x0F`. A run of whitespace is one `0x0F`, and none is kept at either end.
 
 ### 10.2 Matching
 
 - Longest match first (four code points, then three, two, one; t̪͡θ is four).
 - An affricate with its own byte (t͡ʃ d͡ʒ p͡f b͡v t̪͡θ d̪͡ð) encodes as that byte, tied or not for tʃ and dʒ, tied only for the others (*cupful* and *eighth* have clusters). Any other tied pair encodes as stop + fricative; if the active profile does not read that pair as one segment, the encoder must report that the tie was lost.
+- **Tone letters move.** IPA writes tone letters after their syllable; NEFS puts tones before it (§8.4). An encoder moves each run of tone letters to the start of the syllable whose nucleus comes last before it in the same word, finding that start by §8.3. A decoder writes each tone after the end of the syllable it opens. Where a tone opens a syllable at a place §8.3 would not choose, the decoder also writes a "." there, so the boundary survives the round trip.
 - An IPA symbol with no NEFS byte must be reported to the caller with its position. Silently skipping it is not allowed. (The reference converter's `encode_report()` returns every problem as position, symbol and kind; `ipa_to_nefs()` raises each one as a warning.)
 
 ### 10.3 Round trip
@@ -310,7 +322,7 @@ For any IPA string *s* in the NEFS inventory:
 
     decode(encode(s)) == canonical_ipa(s)
 
-where `canonical_ipa` applies §10.1 and orders each sound's diacritics as §9.1 orders their bytes. Rule-of-thumb check: `is_lossless(s)` in the reference converter, which is false whenever the encoder reported a problem.
+where `canonical_ipa` applies §10.1, orders each sound's diacritics as §9.1 orders their bytes, and writes each tone after its syllable where §8.3 ends it. The reference converter's `is_lossless(s)` checks this: it is false whenever the encoder reported a problem, a symbol would decode to a different spelling, or decoding and re-encoding would change the bytes. Losslessness is about the symbols, not about whether the result is a complete utterance: a tone letter listed on its own, as in a tone inventory, round-trips losslessly but is not valid by §9.3.
 
 Rules that rewrite one pronunciation as another (r → ɹ, [n̩] → [ən]) are not normalisation. They belong to a language profile (§11), because they change what was said.
 
@@ -361,7 +373,23 @@ When stress is unknown, a flap is excused only before ə, ɚ, ɪ, i or o.
 
 ## 12 Changes
 
-### 12.1 v4.2 (Dec 21, 2026)
+### 12.1 1.0 (Dec 21, 2026)
+
+| Area | v4.2 | 1.0 |
+|---|---|---|
+| Tones | a tone letter followed its syllable | a tone opens its syllable, before it (§8.4); encoders and decoders move IPA's tone letters (§10.2) |
+| Syllable separators | `0x1F` (no spelling) and `0x2F` (.) | one separator, `0x1F`, spelled "."; `0x2F` is free |
+| Velarisation ˠ | `0xD1` | `0x8E`, the velar column of the modifier row; `0xD1` is free |
+| `0x8E` ɣˤ, `0x6E` ʲʲ, `0x9E` ˤˤ, `0xEE` ʰʰ | assigned (no inventory in PHOIBLE uses them) | retired |
+| New IPA diacritics | none | `0x6E` ̹ more rounded, `0x9E` ̜ less rounded, `0xEE` ̽ mid-centralised |
+| Upstep | no byte | `0xE3` ꜛ |
+| Effects Mk Au Vc Ef | meaning open | reserved: decoders must accept them and may ignore them |
+| Vowel runs | every vowel a nucleus | a run of vowels is one nucleus unless separated or split by a profile |
+| Byte table | revisable | frozen |
+
+Data stored under v4.2 must be rewritten: `0x2F` to `0x1F`, `0xD1` to `0x8E`, and each tone byte moved from after its syllable to before it. Nothing in the repositories stored these.
+
+### 12.2 v4.2 (Dec 21, 2026)
 
 | Area | v4.1 | v4.2 |
 |---|---|---|
@@ -373,12 +401,14 @@ When stress is unknown, a flap is excused only before ə, ɚ, ɪ, i or o.
 | ʔ | `0xC2`, the voiced stop row, so it needed an exception | `0xC3`, the voiceless stop row: voicing now reads from the bits |
 | Input aliases | | ɚ ɝ, ᶣ → ʷʲ, R → r, ↓ → ꜜ, t̠ʃ d̠ʒ → t͡ʃ d͡ʒ (§10.1) |
 | Reporting | required | implemented: `encode_report()`, positions in every warning |
+| Canonical form (§9.1) | specified | implemented: `canonical_bytes()`; the encoder always emits it |
+| Validity (§9.3) | specified | implemented: `validate()` reports every E_ code; encoder and decoder report what it finds |
 | English profile | no affricate pairs | tied t͡s d͡z are one segment (§11.1) |
 | Free bytes | 63 | 61 |
 
 Data stored under v4.1 must be rewritten: `0xFF` (↘) to `0xF3`, and `0xC2` (ʔ) to `0xC3`. Nothing in the repositories stored either; PhonoTally and the synthesis stack read the new bytes.
 
-### 12.2 v3 → v4
+### 12.3 v3 → v4
 
 v4 changes 38 byte entries (25 moved, 8 new, 5 respelled) and adds the whole structure layer.
 
@@ -400,30 +430,36 @@ v4 changes 38 byte entries (25 moved, 8 new, 5 respelled) and adds the whole str
 | Language rules | mixed into code | language profiles (§11) |
 | Affricates | tʃ and dʒ were two bytes each | six affricate bytes (`0x22 0x23 0x32 0x33 0x52 0x53`) instead of a tie byte |
 
-## 13 Open decisions
+## 13 Decisions recorded for 1.0, and known limits
 
-These need Niv's call before v4 is frozen as 1.0. Where the spec already states a rule for one of them, that rule is the working default.
+| Question | Decision |
+|---|---|
+| More affricate bytes (t͡s d͡z, Polish ʈ͡ʂ) | None. Other affricates are profile pairs (§8.2); the Polish *czy*/*trzy* contrast is a known limit. |
+| Order of modifiers in a segment | Ascending byte value, length last (§9.1). Display order is each application's choice. |
+| Syllable separators | One: `0x1F`, spelled "." (§6). |
+| Odd entries ɣˤ ʲʲ ˤˤ ʰʰ | Retired; their cells now hold ˠ, ̹, ̜, ̽. |
+| Effects | Reserved (§7). |
+| Feature exceptions | The 19 bytes of §4 and §5 stay; they mark where speech does not fit a 16 × 16 grid. |
+| Tone placement | Before the syllable, like all syllable information (§8.4). |
+| Upstep | `0xE3` ꜛ. |
+| Pre-modified sounds | Out of scope. |
 
-1. **More affricate bytes.** Decided: no tie byte; tʃ dʒ p͡f b͡v t̪͡θ d̪͡ð have their own bytes and other pairs follow the profile (§8.2). Still open: whether t͡s d͡z or the Polish ʈ͡ʂ need bytes later, and where they would go (the alveolar stop cells are taken).
-2. **Canonical modifier order.** The working rule is ascending byte value with length last (§9.1). An articulatory order (place, then phonation, then release, then length) would read more naturally but needs a table. The reference converter does not reorder modifiers yet.
-3. **Two syllable boundaries.** `0x1F` (no IPA spelling) and `0x2F` (.) both start a syllable. Keep both, or make `0x1F` the only boundary and `.` its spelling?
-4. **Odd entries.** `0x8E` holds "ɣˤ", a base letter inside the modifier row. `0x6E` ʲʲ, `0x9E` ˤˤ and `0xEE` ʰʰ are doubled modifiers: confirm they are wanted.
-5. **Effects semantics.** Mk, Au, Vc and Ef are named but their behaviour is not defined.
-6. **Feature exceptions.** §4 and §5 list 19 bytes whose nibbles give the wrong feature. Accept the tables, or move bytes so the bits are always right?
-7. **Tone placement.** IPA tone letters follow the syllable; v3 used tone bytes as syllable openers. v4 follows IPA (§8.4). Confirm.
-8. **Upstep.** ꜛ has no byte: row F is full. It is rare (it occurs in a few West African and Bantu tone systems). If it is needed, `0xE3`, a free cell of the stress table, is the nearest home, at the cost of a tone mark outside row F.
-9. **Validator.** The E_ codes of §9.3 are specified but no reference validator exists yet.
+**Known limits.**
+
+- **Pre-modified sounds.** Modifiers attach to the sound before them, so preaspirated [ʰt], preglottalized [ˀm], prebreathy [ʱm] and prelabialised sounds cannot be written: their modifier comes first and is E_ORPHAN. Transcribe them as clusters ([ht], [ʔm]). PHOIBLE has 140 such phonemes (278 inventory slots, 0.26%).
+- **Affricate–cluster contrasts** for pairs without their own byte (Polish *czy* [ʈ͡ʂɨ] vs *trzy* [tʂɨ]).
+- **IPA's linking mark ‿** has no byte; write a word's sounds without a separator instead. extIPA marks such as ͇ and ͓ are outside the inventory.
 
 ## Appendix A Full byte map
 
-Columns are the high nibble, rows the low nibble: the byte for a cell is column × 16 + row. Blank cells are the 61 free bytes. ◌ marks a combining modifier. Built from `nefs_converter_v4.py`.
+Columns are the high nibble, rows the low nibble: the byte for a cell is column × 16 + row. Blank cells are the 62 free bytes. ◌ marks a combining modifier. Built from `nefs_converter_v4.py`.
 
 | Row | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | A | B | C | D | E | F |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 0 | ˈ | β | v | ð | z | ʒ | ʐ | ʝ | ɣ | ʁ | ʕ | ʢ | ɦ | ʱ | ◌̩ | ↗ |
-| 1 | ◌̘ | ɸ | f | θ | s | ʃ | ʂ | ç | x | χ | ħ | ʜ | h | ˠ | ◌̯ | ‖ |
+| 1 | ◌̘ | ɸ | f | θ | s | ʃ | ʂ | ç | x | χ | ħ | ʜ | h |  | ◌̯ | ‖ |
 | 2 | ˌ | b | b͡v | d̪͡ð | d | d͡ʒ | ɖ | ɟ | ɡ | ɢ |  |  |  | ◌͈ | ˑ | \| |
-| 3 | ◌̙ | p | p͡f | t̪͡θ | t | t͡ʃ | ʈ | c | k | q |  | ʡ | ʔ | ◌͉ |  | ↘ |
+| 3 | ◌̙ | p | p͡f | t̪͡θ | t | t͡ʃ | ʈ | c | k | q |  | ʡ | ʔ | ◌͉ | ꜛ | ↘ |
 | 4 | ◌̝ | ɓ |  |  | ɗ |  | ᶑ | ʄ | ɠ | ʛ | i | y | ɨ | ʉ | ɯ | u |
 | 5 | ◌̞ | ʘ |  | ǀ | ǁ | ǃ |  | ǂ |  |  | e | ø | ɘ | ɵ | ɤ | o |
 | 6 | ◌̟ |  |  |  | ɮ | ʑ |  |  |  |  | ɛ | œ | ɜ | ɞ | ʌ | ɔ |
@@ -434,7 +470,7 @@ Columns are the high nibble, rows the low nibble: the byte for a cell is column 
 | B | ◌̰ | ʙ |  |  | r |  |  |  |  | ʀ | D♯ | E | F | F♯ | G | G♯ |
 | C | ◌̬ |  | ⱱ |  | ɾ |  | ɽ |  |  |  |  |  |  |  |  |  |
 | D | ◌̥ |  |  |  | ɺ |  |  |  |  |  | Mk | Au | Vc | Ef |  |  |
-| E | ◌̚ | ʷ | ◌̼ | ◌̪ | ◌̺ | ◌̃ | ʲʲ | ʲ | ɣˤ | ˤˤ | ˤ | ʼ | ˀ | ʰ | ʰʰ | ◌̻ |
-| F | silence | syl. | . | ◌̆ | ː | ˥ | ˦ | ˧ | ˨ | ˩ | ˩˥ | ˥˩ | ˦˥ | ˩˨ | ˧˦˧ | ꜜ |
+| E | ◌̚ | ʷ | ◌̼ | ◌̪ | ◌̺ | ◌̃ | ◌̹ | ʲ | ˠ | ◌̜ | ˤ | ʼ | ˀ | ʰ | ◌̽ | ◌̻ |
+| F | silence | . |  | ◌̆ | ː | ˥ | ˦ | ˧ | ˨ | ˩ | ˩˥ | ˥˩ | ˦˥ | ˩˨ | ˧˦˧ | ꜜ |
 
-Sources: `nefs_converter_v4.py` and `nefs_v4_byte_table.html` in Nivlahk/Phylph, the PhonoTally engine in nivlahk.github.io/PHONOTALLY, and NEFS Specification v4.1 (Dec 1, 2026).
+Sources: `nefs_converter_v4.py` and `nefs_v4_byte_table.html` in Nivlahk/Phylph, the PhonoTally engine in nivlahk.github.io/PHONOTALLY, and NEFS Specifications v4.1 (Dec 1, 2026) and v4.2 (Dec 21, 2026).
