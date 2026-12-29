@@ -1,0 +1,16 @@
+     1000 simple nefs 3.812  ipa 4.105  random 3.992±0.018 (best 3.968)  NEFS vs random +4.52%  vs IPA +7.14%
+     1000 lpaq1  nefs 4.456  ipa 4.824  random 4.781±0.058 (best 4.664)  NEFS vs random +6.79%  vs IPA +7.63%
+     3000 simple nefs 3.152  ipa 3.326  random 3.257±0.016 (best 3.238)  NEFS vs random +3.24%  vs IPA +5.23%
+     3000 lpaq1  nefs 3.467  ipa 3.584  random 3.669±0.026 (best 3.619)  NEFS vs random +5.52%  vs IPA +3.27%
+    10000 simple nefs 2.525  ipa 2.628  random 2.575±0.013 (best 2.559)  NEFS vs random +1.96%  vs IPA +3.93%
+    10000 lpaq1  nefs 2.596  ipa 2.659  random 2.689±0.007 (best 2.679)  NEFS vs random +3.47%  vs IPA +2.38%
+    30000 simple nefs 2.180  ipa 2.252  random 2.206±0.009 (best 2.195)  NEFS vs random +1.16%  vs IPA +3.20%
+    30000 lpaq1  nefs 2.147  ipa 2.181  random 2.188±0.003 (best 2.183)  NEFS vs random +1.87%  vs IPA +1.55%
+   100000 simple nefs 2.012  ipa 2.064  random 2.020±0.006 (best 2.011)  NEFS vs random +0.40%  vs IPA +2.55%
+   100000 lpaq1  nefs 1.913  ipa 1.939  random 1.930±0.002 (best 1.927)  NEFS vs random +0.87%  vs IPA +1.36%
+   300000 simple nefs 1.882  ipa 1.927  random 1.884±0.005 (best 1.879)  NEFS vs random +0.08%  vs IPA +2.31%
+   300000 lpaq1  nefs 1.759  ipa 1.785  random 1.764±0.002 (best 1.761)  NEFS vs random +0.32%  vs IPA +1.46%
+  1000000 simple nefs 1.750  ipa 1.793  random 1.751±0.005 (best 1.747)  NEFS vs random +0.03%  vs IPA +2.40%
+  1000000 lpaq1  nefs 1.619  ipa 1.654  random 1.618±0.000 (best 1.617)  NEFS vs random -0.09%  vs IPA +2.13%
+ 10000000 simple nefs 1.617  ipa 1.666  random 1.614±0.004 (best 1.612)  NEFS vs random -0.19%  vs IPA +2.90%
+ 10000000 lpaq1  nefs 1.486  ipa 1.542  random 1.480±0.001 (best 1.479)  NEFS vs random -0.41%  vs IPA +3.62%

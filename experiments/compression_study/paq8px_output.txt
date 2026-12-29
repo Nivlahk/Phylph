@@ -1,0 +1,6 @@
+   1000 paq8px nefs 3.776  ipa 3.984  ipa_bin 4.008  random 3.885±0.022 (best 3.856)  NEFS vs random +2.80%  vs IPA +5.22%  vs IPA-binary +5.79%
+   3000 paq8px nefs 3.037  ipa 3.128  ipa_bin 3.144  random 3.106±0.015 (best 3.085)  NEFS vs random +2.21%  vs IPA +2.90%  vs IPA-binary +3.39%
+  10000 paq8px nefs 2.374  ipa 2.401  ipa_bin 2.417  random 2.413±0.010 (best 2.398)  NEFS vs random +1.59%  vs IPA +1.10%  vs IPA-binary +1.75%
+  30000 paq8px nefs 2.012  ipa 2.009  ipa_bin 2.022  random 2.035±0.008 (best 2.022)  NEFS vs random +1.12%  vs IPA -0.15%  vs IPA-binary +0.46%
+ 100000 paq8px nefs 1.813  ipa 1.798  ipa_bin 1.810  random 1.826±0.007 (best 1.816)  NEFS vs random +0.73%  vs IPA -0.83%  vs IPA-binary -0.14%
+ 300000 paq8px nefs 1.677  ipa 1.658  ipa_bin 1.669  random 1.683±0.008 (best 1.675)  NEFS vs random +0.34%  vs IPA -1.14%  vs IPA-binary -0.49%
